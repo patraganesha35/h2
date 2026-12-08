@@ -1,0 +1,97 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: mealpass-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mealpass}
+      POSTGRES_USER: ${POSTGRES_USER:-mealpass_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mealpass_secure_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mealpass_user} -d ${POSTGRES_DB:-mealpass}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - mealpass-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mealpass-backend
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DEBUG: ${DEBUG:-True}
+      PROJECT_NAME: ${PROJECT_NAME:-MealPass API}
+      API_V1_STR: ${API_V1_STR:-/api/v1}
+      SECRET_KEY: ${SECRET_KEY:-change-this-to-a-secure-random-secret-key-in-production}
+      POSTGRES_SERVER: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-mealpass}
+      POSTGRES_USER: ${POSTGRES_USER:-mealpass_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mealpass_secure_password}
+      CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-log}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-True}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-False}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@mealpass.local}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - mealpass-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mealpass-frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - mealpass-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: mealpass-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    profiles:
+      - optional
+    networks:
+      - mealpass-network
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  mealpass-network:
+    driver: bridge

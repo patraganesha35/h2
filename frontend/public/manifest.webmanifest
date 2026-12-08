@@ -1,0 +1,20 @@
+{
+  "name": "MealPass — Campus Food Subscription",
+  "short_name": "MealPass",
+  "description": "Campus meal subscriptions, daily menus, meal wallet, and permanent QR check-in for college students.",
+  "start_url": "/student",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#ea580c",
+  "categories": ["food", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "/pwa-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# MealPass Phase 12 Security Audit Report
+
+Version: `0.12.0`  
+Audit Date: 2026-12-01  
+Verification Evidence: [test_production_e2e_security.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/tests/test_production_e2e_security.py), [test_authorization.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/tests/test_authorization.py), [test_platform_admin.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/tests/test_platform_admin.py)
+
+## 1. Findings Fixed During Phase 12 Audit
+
+| # | Severity | Finding Before Fix | Remediation Implemented | File |
+|---|---|---|---|---|
+| 1 | High | CORS configuration fell back to `allow_origins=["*"]` with `allow_credentials=True` if `CORS_ORIGINS` resolved empty | Filtered out `*` when credentials are enabled; falls back safely to `FRONTEND_PUBLIC_URL`; constrained allowed methods & headers | [cors.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/app/core/cors.py) |
+| 2 | High | Startup allowed default template secrets (`SECRET_KEY`, `RAZORPAY_WEBHOOK_SECRET`, DB password) and `DEBUG=True` in staging/production | Added `Settings.validate_runtime_security()` invoked on API startup, refusing boot in staging/production with unsafe defaults or mismatched live payment settings | [config.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/app/core/config.py), [main.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/app/main.py) |
+| 3 | High | Image uploads (`POST /hotels/{id}/uploads/image`) trusted spoofable `Content-Type` headers without binary signature checks | Added `_verify_image_magic_bytes()` checking PNG, JPEG, and WebP file magic bytes before persisting to disk | [menu_plan_service.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/app/services/menu_plan_service.py) |
+| 4 | Medium | `/auth/login`, `/auth/register`, and `/auth/password-reset/request` lacked request throttling | Added `auth_rate_limiter` (`AUTH_RATE_LIMIT_PER_MINUTE`) returning `429 Too Many Requests` on brute-force bursts | [rate_limit.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/app/core/rate_limit.py), [auth.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/app/api/v1/endpoints/auth.py) |
+| 5 | Medium | Missing HTTP security headers, `Cache-Control: no-store` on auth responses, and production Swagger disabling | Added `security_headers_and_request_id` middleware (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS outside dev, `no-store` on `/auth/*`) and disabled docs in production | [main.py](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/backend/app/main.py) |
+| 6 | Medium | Frontend lacked global React error containment and static lint checks | Added `ErrorBoundary` wrapping `AppRoutes`, proxied `/uploads`, and added `npm run lint` (`tsc --noEmit` + `lint-audit.mjs`) | [ErrorBoundary.tsx](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/frontend/src/components/common/ErrorBoundary.tsx), [lint-audit.mjs](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/frontend/scripts/lint-audit.mjs) |
+
+## 2. Control Matrix Verification
+
+- **Secret Exposure**: Access tokens reside solely in JS memory; refresh tokens use `HttpOnly` SHA-256 hashed cookies (`auth_sessions` / `refresh_tokens`); password reset responses never echo tokens; log formatter redacts `Bearer` tokens and secret params.
+- **Authorization & Cross-Tenant Isolation**: Multi-tenant routes enforce `require_hotel_owner` / `require_hotel_manager` / `require_hotel_staff` / `require_hotel_student` / `require_platform_admin` (`403 Forbidden` for unauthorized roles) paired with PostgreSQL transaction-local RLS (`set_tenant_context`).
+- **SQL Injection**: Zero string-concatenated SQL across backend services; parameterized SQLAlchemy ORM queries verified against injection payloads.
+- **XSS & CSRF**: Zero `dangerouslySetInnerHTML` / `innerHTML` / `eval` usage in frontend source (enforced by `npm run lint`); double-submit CSRF cookie + `X-CSRF-Token` verified on `/auth/refresh` and cookie `/auth/logout`.
+- **QR Replay & Permanent QR Security**: Permanent QRs encode only an opaque token (`mp_qr_*`). Duplicate same-day/same-meal check-ins are blocked by DB unique constraints (`uq_attendance_sub_date_meal`) and row locking (`SELECT ... FOR UPDATE`), while safe network retries with the same `idempotency_key` return idempotent confirmations without double credit deduction. Rate limited via `SCAN_RATE_LIMIT_PER_MINUTE`.
+- **Duplicate Payments & Ledger Immutability**: Payment webhooks verify HMAC-SHA256 signatures and deduplicate via `webhook_events.event_id`. Subscription `credits_issued` and append-only `credit_transactions` prevent double issuance or silent edits.
+- **Residual Operational Note**: In-process sliding-window rate limiters protect single-process deployments; horizontally scaled multi-worker / multi-node production deployments should add upstream gateway (Nginx `limit_req` / Cloudflare) or Redis-backed rate limiting (tracked in [KNOWN_ISSUES.md](file:///c:/Users/patra/OneDrive/Desktop/coading/food-subscription/docs/KNOWN_ISSUES.md)).
