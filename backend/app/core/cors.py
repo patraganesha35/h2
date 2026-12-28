@@ -12,12 +12,12 @@ def setup_cors(app: FastAPI) -> None:
     )
     # Never combine Access-Control-Allow-Origin: * with allow_credentials=True
     origins = [
-        str(origin).strip()
+        str(origin).strip().rstrip("/")
         for origin in raw_origins
         if str(origin).strip() and str(origin).strip() != "*"
     ]
     if not origins:
-        origins = [settings.FRONTEND_PUBLIC_URL]
+        origins = [settings.FRONTEND_PUBLIC_URL.strip().rstrip("/")]
 
     app.add_middleware(
         CORSMiddleware,

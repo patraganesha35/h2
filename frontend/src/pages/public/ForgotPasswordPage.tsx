@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
-import { AxiosError } from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, KeyRound, MailCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -16,6 +15,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { formatApiError } from '@/services/api';
 import { authService } from '@/services/authService';
 
 const forgotSchema = z.object({
@@ -45,11 +45,8 @@ export function ForgotPasswordPage() {
         state: { otpInit: res },
       });
     } catch (err) {
-      const axiosErr = err as AxiosError<{ message?: string; detail?: string }>;
       setServerError(
-        axiosErr.response?.data?.message ||
-          axiosErr.response?.data?.detail ||
-          'Unable to send verification code. Please try again.'
+        formatApiError(err, 'Unable to send verification code. Please try again.')
       );
     }
   };

@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 from datetime import timedelta
 from typing import Literal, Optional, Tuple
@@ -253,9 +254,13 @@ async def initiate_registration_otp(
 
     if pending is not None:
         await _enforce_otp_resend_cooldown(db, pending.id, now)
+
+    hashed_password = await asyncio.to_thread(hash_password, payload.password)
+
+    if pending is not None:
         pending.full_name = payload.full_name
         pending.phone_number = phone
-        pending.hashed_password = hash_password(payload.password)
+        pending.hashed_password = hashed_password
         pending.account_type = payload.account_type
         pending.accepted_terms = True
         pending.expires_at = now + timedelta(minutes=max(30, settings.EMAIL_OTP_EXPIRE_MINUTES * 6))
@@ -264,7 +269,7 @@ async def initiate_registration_otp(
             email=email,
             phone_number=phone,
             full_name=payload.full_name,
-            hashed_password=hash_password(payload.password),
+            hashed_password=hashed_password,
             account_type=payload.account_type,
             accepted_terms=True,
             expires_at=now + timedelta(minutes=max(30, settings.EMAIL_OTP_EXPIRE_MINUTES * 6)),
@@ -964,7 +969,7 @@ async def confirm_password_reset(
             message=f"Invalid verification code. {remaining} attempt(s) remaining."
         )
 
-    user.hashed_password = hash_password(payload.new_password)
+    user.hashed_password = await asyncio.to_thread(hash_password, payload.new_password)
     if not getattr(user, "email_verified", True):
         user.email_verified = True
         user.email_verified_at = now

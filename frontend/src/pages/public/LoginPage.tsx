@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
-import { AxiosError } from 'axios';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, ShieldCheck, UtensilsCrossed } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/context/AuthContext';
+import { formatApiError } from '@/services/api';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address'),
@@ -58,10 +58,7 @@ export function LoginPage() {
       const target = locationState?.from?.pathname || getDefaultDashboardPath(profile);
       navigate(target, { replace: true });
     } catch (err) {
-      const axiosErr = err as AxiosError<{ message?: string }>;
-      setServerError(
-        axiosErr.response?.data?.message || 'Invalid email or password. Please try again.'
-      );
+      setServerError(formatApiError(err, 'Invalid email or password. Please try again.'));
     }
   };
 

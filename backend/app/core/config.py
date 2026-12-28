@@ -39,7 +39,10 @@ class Settings(BaseSettings):
     SMTP_FROM_EMAIL: str = "noreply@mealpass.local"
     SMTP_USE_TLS: bool = True
     SMTP_USE_SSL: bool = False
-    EMAIL_TRANSPORT: str = "log"  # log | smtp
+    SMTP_TIMEOUT_SECONDS: int = 8
+    EMAIL_TRANSPORT: str = "log"  # log | smtp | resend
+    RESEND_API_KEY: Optional[str] = None
+    EMAIL_FROM_ADDRESS: Optional[str] = None
     EMAIL_OTP_LENGTH: int = 6
     EMAIL_OTP_EXPIRE_MINUTES: int = 5
     EMAIL_OTP_RESEND_COOLDOWN_SECONDS: int = 60
@@ -85,7 +88,12 @@ class Settings(BaseSettings):
     @property
     def async_database_url(self) -> str:
         if self.DATABASE_URL:
-            return self.DATABASE_URL
+            url = self.DATABASE_URL.strip()
+            if url.startswith("postgres://"):
+                return "postgresql+asyncpg://" + url[len("postgres://"):]
+            if url.startswith("postgresql://"):
+                return "postgresql+asyncpg://" + url[len("postgresql://"):]
+            return url
         return (
             f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@"
             f"{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
@@ -95,7 +103,10 @@ class Settings(BaseSettings):
     @property
     def sync_database_url(self) -> str:
         if self.DATABASE_URL:
-            return self.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
+            url = self.DATABASE_URL.strip()
+            if url.startswith("postgres://"):
+                return "postgresql://" + url[len("postgres://"):]
+            return url.replace("postgresql+asyncpg://", "postgresql://")
         return (
             f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@"
             f"{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
@@ -115,11 +126,13 @@ class Settings(BaseSettings):
             if v.startswith("[") and v.endswith("]"):
                 import json
                 try:
-                    return json.loads(v)
+                    parsed = json.loads(v)
+                    if isinstance(parsed, list):
+                        return [str(i).strip().rstrip("/") for i in parsed if str(i).strip()]
                 except Exception:
                     pass
-            return [i.strip() for i in v.split(",") if i.strip()]
-        return v
+            return [i.strip().rstrip("/") for i in v.split(",") if i.strip()]
+        return [str(i).strip().rstrip("/") for i in v if str(i).strip()]
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
@@ -167,7 +180,7 @@ class Settings(BaseSettings):
                 violations.append(
                     "RAZORPAY_WEBHOOK_SECRET must be changed from its template default outside development."
                 )
-            if "mealpass_secure_password" in self.POSTGRES_PASSWORD:
+            if not self.DATABASE_URL and "mealpass_secure_password" in self.POSTGRES_PASSWORD:
                 violations.append(
                     "POSTGRES_PASSWORD must be changed from the local default outside development."
                 )

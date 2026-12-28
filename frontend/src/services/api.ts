@@ -1,7 +1,33 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { AuthTokenResponse } from '@/types/auth';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+const REQUEST_TIMEOUT_MS = 45000;
+
+export function formatApiError(err: unknown, fallback: string): string {
+  const axiosErr = err as AxiosError<{
+    message?: string;
+    detail?: string | Array<{ msg?: string }>;
+  }>;
+  const serverMessage = axiosErr.response?.data?.message;
+  if (typeof serverMessage === 'string' && serverMessage.trim()) {
+    return serverMessage;
+  }
+  const serverDetail = axiosErr.response?.data?.detail;
+  if (typeof serverDetail === 'string' && serverDetail.trim()) {
+    return serverDetail;
+  }
+  if (Array.isArray(serverDetail) && serverDetail.length > 0 && serverDetail[0]?.msg) {
+    return serverDetail[0].msg;
+  }
+  if (axiosErr.code === 'ECONNABORTED' || axiosErr.code === 'ETIMEDOUT') {
+    return 'The server took too long to respond. If it is waking up, please wait a moment and try again.';
+  }
+  if (axiosErr.isAxiosError && !axiosErr.response) {
+    return 'Unable to reach the server. Please check your internet connection and verify the API URL and CORS configuration.';
+  }
+  return fallback;
+}
 
 // In-memory token store (never persisted to localStorage)
 let inMemoryAccessToken: string | null = null;
@@ -41,7 +67,7 @@ export function registerSessionExpiredHandler(handler: (() => void) | null) {
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  timeout: REQUEST_TIMEOUT_MS,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
@@ -75,6 +101,7 @@ export async function attemptTokenRefresh(): Promise<AuthTokenResponse | null> {
         `${API_BASE_URL}/auth/refresh`,
         {},
         {
+          timeout: REQUEST_TIMEOUT_MS,
           withCredentials: true,
           headers: {
             'Content-Type': 'application/json',

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
-import { AxiosError } from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -28,6 +27,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { OtpInput } from '@/components/auth/OtpInput';
 import { useAuth } from '@/context/AuthContext';
+import { formatApiError } from '@/services/api';
 import type { RegistrationOtpInitResponse } from '@/types/auth';
 
 const registerSchema = z
@@ -113,12 +113,7 @@ export function RegisterPage() {
       setOtpValue('');
       setCooldownSeconds(response.resend_cooldown_seconds ?? 60);
     } catch (err) {
-      const axiosErr = err as AxiosError<{ message?: string; detail?: string }>;
-      setServerError(
-        axiosErr.response?.data?.message ||
-          axiosErr.response?.data?.detail ||
-          'Registration failed. Please check your details.'
-      );
+      setServerError(formatApiError(err, 'Registration failed. Please check your details.'));
     }
   };
 
@@ -137,12 +132,7 @@ export function RegisterPage() {
       await verifyRegistrationOtp({ email: pendingEmail, otp: otpValue });
       navigate('/login?registered=1&verified=1', { replace: true });
     } catch (err) {
-      const axiosErr = err as AxiosError<{ message?: string; detail?: string }>;
-      setOtpError(
-        axiosErr.response?.data?.message ||
-          axiosErr.response?.data?.detail ||
-          'Verification failed. Check the code and try again.'
-      );
+      setOtpError(formatApiError(err, 'Verification failed. Check the code and try again.'));
     } finally {
       setIsVerifying(false);
     }
@@ -160,12 +150,7 @@ export function RegisterPage() {
       setCooldownSeconds(res.resend_cooldown_seconds ?? 60);
       setOtpInfo('A new 6-digit verification code has been sent to your email.');
     } catch (err) {
-      const axiosErr = err as AxiosError<{ message?: string; detail?: string }>;
-      setOtpError(
-        axiosErr.response?.data?.message ||
-          axiosErr.response?.data?.detail ||
-          'Unable to resend verification code right now.'
-      );
+      setOtpError(formatApiError(err, 'Unable to resend verification code right now.'));
     } finally {
       setIsResending(false);
     }

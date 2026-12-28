@@ -91,18 +91,60 @@ def _send_smtp_sync(
         msg.add_alternative(html_body, subtype="html")
 
     if settings.SMTP_USE_SSL or settings.SMTP_PORT == 465:
-        with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
+        with smtplib.SMTP_SSL(
+            settings.SMTP_HOST,
+            settings.SMTP_PORT,
+            timeout=settings.SMTP_TIMEOUT_SECONDS,
+        ) as server:
             if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
                 server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
             server.send_message(msg)
         return
 
-    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
+    with smtplib.SMTP(
+        settings.SMTP_HOST,
+        settings.SMTP_PORT,
+        timeout=settings.SMTP_TIMEOUT_SECONDS,
+    ) as server:
         if settings.SMTP_USE_TLS:
             server.starttls()
         if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
             server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
         server.send_message(msg)
+
+
+async def _send_resend_email(
+    to_email: str,
+    subject: str,
+    body: str,
+    *,
+    html_body: Optional[str] = None,
+) -> None:
+    if not settings.RESEND_API_KEY:
+        raise RuntimeError("RESEND_API_KEY is not configured")
+    import httpx
+
+    from_address = settings.EMAIL_FROM_ADDRESS or settings.SMTP_FROM_EMAIL
+    payload: Dict[str, Any] = {
+        "from": from_address,
+        "to": [to_email],
+        "subject": subject,
+        "text": body,
+    }
+    if html_body:
+        payload["html"] = html_body
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {settings.RESEND_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
+        if response.status_code >= 400:
+            raise RuntimeError(f"Resend API error {response.status_code}: {response.text[:300]}")
 
 
 async def send_email_delivery(
@@ -112,7 +154,11 @@ async def send_email_delivery(
     *,
     html_body: Optional[str] = None,
 ) -> None:
-    if settings.EMAIL_TRANSPORT.lower() == "smtp":
+    transport = settings.EMAIL_TRANSPORT.strip().lower()
+    if transport == "resend":
+        await _send_resend_email(to_email, subject, body, html_body=html_body)
+        return
+    if transport == "smtp":
         await asyncio.to_thread(_send_smtp_sync, to_email, subject, body, html_body=html_body)
         return
     # Local / test log transport (never prints raw OTP bodies)
